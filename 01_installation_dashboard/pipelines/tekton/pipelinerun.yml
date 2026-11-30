@@ -21,7 +21,7 @@ spec:
 ---
 # Pipeline 2: Build the backend VM (PostgreSQL + Avahi)
 # Requires pipeline 1 to have run (golden-builder image must exist).
-# Outputs pw_backend.qcow2/.vmdk in artifacts/
+# Outputs pw_backend.qcow2/.vmdk/.vhdx in artifacts/
 apiVersion: tekton.dev/v1
 kind: PipelineRun
 metadata:
@@ -45,7 +45,7 @@ spec:
 ---
 # Pipeline 3: Build the frontend VM (Node.js + app + Avahi)
 # Requires pipeline 1 to have run (golden-builder image must exist).
-# Outputs pw_frontend.qcow2/.vmdk in artifacts/
+# Outputs pw_frontend.qcow2/.vmdk/.vhdx in artifacts/
 apiVersion: tekton.dev/v1
 kind: PipelineRun
 metadata:

@@ -26,6 +26,7 @@ WORK_DIR="/tmp/vm-build"
 WORK_DISK="${WORK_DIR}/pw_alpine_work.qcow2"
 GOLDEN_QCOW="${OUTPUT_DIR}/pw_alpine.qcow2"
 GOLDEN_VMDK="${OUTPUT_DIR}/pw_alpine.vmdk"
+GOLDEN_VHDX="${OUTPUT_DIR}/pw_alpine.vhdx"
 
 mkdir -p "${WORK_DIR}"
 rm -rf "${OUTPUT_DIR}/work" 2>/dev/null || true
@@ -139,10 +140,16 @@ qemu-img convert -f qcow2 -O vmdk \
     -o "subformat=${VMDK_SUBFORMAT}" \
     "${GOLDEN_QCOW}" "${GOLDEN_VMDK}"
 
+# Convert the same finalized disk to a dynamically allocated VHDX.
+echo ">>> Converting to VHDX (dynamic)..."
+qemu-img convert -f qcow2 -O vhdx -o subformat=dynamic \
+    "${GOLDEN_QCOW}" "${GOLDEN_VHDX}"
+
 # ----- 9. Report -----
 echo ""
 echo "=== Alpine golden VM build complete ==="
 echo "qcow2: ${GOLDEN_QCOW}"
 echo "VMDK:  ${GOLDEN_VMDK}"
+echo "VHDX:  ${GOLDEN_VHDX}"
 qemu-img info "${GOLDEN_QCOW}"
-ls -lh "${GOLDEN_VMDK}"
+ls -lh "${GOLDEN_VMDK}" "${GOLDEN_VHDX}"

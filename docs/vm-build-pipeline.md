@@ -1,7 +1,7 @@
 # VM build pipelines
 
 The current guest images use Alpine Linux. Tekton runs the build tools inside
-OpenShift and publishes frontend and backend disks as qcow2 and vmdk artifacts.
+OpenShift and publishes frontend and backend disks as qcow2, vmdk and vhdx artifacts.
 The tooling container uses Fedora 44 with guestfs-tools and qemu-img; that is the
 build environment, not the operating system installed in the guest VMs.
 
@@ -55,8 +55,8 @@ There is no full-build Git push webhook configured by this release.
 The shared build PVC is `wp-build-workspace` in `workload-portability-build`.
 It holds the cloned source, intermediates and `artifacts/` outputs:
 
-- `pw_backend.qcow2` and `pw_backend.vmdk`
-- `pw_frontend.qcow2` and `pw_frontend.vmdk`
+- `pw_backend.qcow2`, `pw_backend.vmdk` and `pw_backend.vhdx`
+- `pw_frontend.qcow2`, `pw_frontend.vmdk` and `pw_frontend.vhdx`
 
 The artifact server uses a separate `wp-artifacts` PVC. Copying uses SHA256 checks
 to avoid recopying unchanged files. Its deployment is scaled down around volume
@@ -100,3 +100,22 @@ test VM requires checking virtualization readiness and scheduling on the Build c
 
 The smoke tests exercise the built guests on OpenShift. They do not replace an
 end-to-end source transfer and Portworx recovery test on your chosen infrastructure.
+
+## VHDX output
+
+Both VM builds convert the finalized QCOW2 disk to a dynamic VHDX using
+`qemu-img`. Pipeline 4 checks its format and compares its disk contents with the
+QCOW2 source; pipeline 5 publishes all six disks through the artifact server.
+The standalone golden-image builder also produces `pw_alpine.vhdx`.
+
+VHDX is a disk image, not a complete Hyper-V VM export. The guests use UEFI;
+boot configuration, Secure Boot settings, guest storage/network drivers and
+networking must be validated on the destination hypervisor. The OpenShift smoke
+tests boot QCOW2 disks and do not establish Hyper-V boot compatibility.
+
+New artifact PVCs request 10 GiB to accommodate the extra disk formats and
+uploaded archives. Existing PVCs are preserved; check their available capacity
+and expand them through a supported storage class before publishing if needed.
+The build workspace remains 10 GiB; larger customized guests may need more space.
+After upgrading, rerun both VM builds before validation or artifact publishing:
+older build outputs do not contain the now-required VHDX files.

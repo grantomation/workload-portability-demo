@@ -6,11 +6,11 @@ The artifact server (`03_artifact_server/`) is a lightweight HTTP file server th
 
 ## Why it exists
 
-Tekton pipelines build golden VM images (qcow2 for OpenShift Virtualization, vmdk for legacy infrastructure). The server makes images available for browser downloads and accepts additional component archives. Build tasks use the workspace or artifact PVC directly; they do not require browser downloads.
+Tekton pipelines build golden VM images (qcow2 for OpenShift Virtualization, vmdk for legacy infrastructure, vhdx for Hyper-V). The server makes images available for browser downloads and accepts additional component archives. Build tasks use the workspace or artifact PVC directly; they do not require browser downloads.
 
 Two categories of files:
 
-- **Pipeline-built** (automatic): `pw_frontend.qcow2`, `pw_frontend.vmdk`, `pw_backend.qcow2`, `pw_backend.vmdk`
+- **Pipeline-built** (automatic): `pw_frontend.qcow2`, `pw_frontend.vmdk`, `pw_frontend.vhdx`, `pw_backend.qcow2`, `pw_backend.vmdk`, `pw_backend.vhdx`
 - **User-uploaded** (manual): provider component archive (user-supplied and subject to its supplier's license terms), virtualization manager CA certificate
 
 The artifact server bridges these two worlds: the pipeline deposits its outputs, and the operator uploads vendor-licensed files through the web UI.
@@ -50,7 +50,7 @@ Built by Tekton pipeline 5 and deployed as a two-container pod:
 - Node.js server on port 8080
 - OpenShift OAuth proxy sidecar on port 8443 (auto-generated TLS cert, OpenShift SSO)
 - Route with `reencrypt` TLS termination
-- 2 GiB RWO PVC (`wp-artifacts`) mounted at `/var/www/files`
+- 10 GiB RWO PVC (new deployments; existing claims are preserved) (`wp-artifacts`) mounted at `/var/www/files`
 
 ### SELinux/PVC handling
 

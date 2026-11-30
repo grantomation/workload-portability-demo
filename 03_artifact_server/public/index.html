@@ -155,13 +155,13 @@
       {
         key: 'frontend',
         label: 'Frontend VM',
-        expected: ['pw_frontend.qcow2', 'pw_frontend.vmdk'],
+        expected: ['pw_frontend.qcow2', 'pw_frontend.vmdk', 'pw_frontend.vhdx'],
         tag: 'auto'
       },
       {
         key: 'backend',
         label: 'Backend VM',
-        expected: ['pw_backend.qcow2', 'pw_backend.vmdk'],
+        expected: ['pw_backend.qcow2', 'pw_backend.vmdk', 'pw_backend.vhdx'],
         tag: 'auto'
       },
       {
@@ -179,6 +179,7 @@
 
     function formatDesc(name) {
       if (name.endsWith('.qcow2')) return 'QCOW2 — OpenShift / KubeVirt';
+      if (name.endsWith('.vhdx')) return 'VHDX — Hyper-V disk';
       if (name.endsWith('.vmdk')) return 'VMDK — Legacy Infra';
       if (name.endsWith('.tar.gz')) return 'Additional component archive';
       if (/management.*\.crt/i.test(name)) return 'management server CA certificate';

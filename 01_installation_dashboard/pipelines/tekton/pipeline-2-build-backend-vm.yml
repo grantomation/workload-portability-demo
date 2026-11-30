@@ -5,7 +5,7 @@ metadata:
   annotations:
     description: >-
       Builds the backend Alpine VM — PostgreSQL with Avahi for zero-config
-      service discovery. Produces pw_backend.qcow2 and .vmdk in
+      service discovery. Produces pw_backend.qcow2, .vmdk and .vhdx in
       the artifacts/ folder on the shared workspace PVC.
       Requires pipeline 1 to have run first (golden-builder image must exist).
     dependencies: "pipeline 1 (golden-builder image)"
@@ -15,7 +15,7 @@ spec:
     1. Clone repo
     2. Check that the golden-builder image exists (fails fast if pipeline 1 hasn't run)
     3. Build backend VM (PostgreSQL + Avahi, hostname pw-backend-svc)
-    Outputs: pw_backend.qcow2/.vmdk in artifacts/
+    Outputs: pw_backend.qcow2/.vmdk/.vhdx in artifacts/
   params:
     - name: git-url
       type: string
