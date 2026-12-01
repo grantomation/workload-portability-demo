@@ -18,22 +18,18 @@ function formatSize(bytes) {
 }
 
 function listFiles() {
-  try {
-    return fs.readdirSync(FILES_DIR)
-      .filter(f => !f.startsWith('.'))
-      .map(name => {
-        const stat = fs.statSync(path.join(FILES_DIR, name));
-        return {
-          name,
-          size: stat.size,
-          sizeHuman: formatSize(stat.size),
-          modified: stat.mtime.toISOString()
-        };
-      })
-      .sort((a, b) => a.name.localeCompare(b.name));
-  } catch {
-    return [];
-  }
+  return fs.readdirSync(FILES_DIR)
+    .filter(f => !f.startsWith('.'))
+    .map(name => {
+      const stat = fs.statSync(path.join(FILES_DIR, name));
+      return {
+        name,
+        size: stat.size,
+        sizeHuman: formatSize(stat.size),
+        modified: stat.mtime.toISOString()
+      };
+    })
+    .sort((a, b) => a.name.localeCompare(b.name));
 }
 
 function serveStatic(res, filePath, contentType) {
@@ -65,7 +61,14 @@ const server = http.createServer((req, res) => {
   }
 
   if (req.method === 'GET' && url.pathname === '/api/files') {
-    sendJson(res, 200, { files: listFiles() });
+    try {
+      sendJson(res, 200, { files: listFiles() });
+    } catch (error) {
+      console.error('Unable to list artifact storage:', error);
+      sendJson(res, 503, {
+        error: 'Artifact storage is unavailable. Files could not be read; this does not mean they are missing.'
+      });
+    }
     return;
   }
 

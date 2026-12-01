@@ -190,23 +190,7 @@ spec:
         echo "  Migration Components IMAGE READY"
         echo "  ${IMAGE}"
         echo "==================================================="
-    - name: restart-artifact-server
-      image: image-registry.openshift-image-registry.svc:5000/openshift/cli:latest
-      script: |
-        #!/usr/bin/env bash
-        set -euo pipefail
-        NS="$(params.namespace)"
-        # The buildah step mounts the artifacts PVC with privileged/no SELinux
-        # label, which uses Recursive relabeling and breaks the artifact server's
-        # MountOption-based access. Restarting forces a clean remount.
-        if oc get deployment artifacts -n "${NS}" &>/dev/null; then
-          echo "[Migration Components] Restarting artifact server to restore PVC access..."
-          oc rollout restart deployment/artifacts -n "${NS}"
-          oc rollout status deployment/artifacts -n "${NS}" --timeout=120s
-          echo "[Migration Components] Artifact server restarted."
-        else
-          echo "[Migration Components] No artifact server deployment — skipping restart."
-        fi
+
 ---
 apiVersion: tekton.dev/v1
 kind: Task
