@@ -4,8 +4,9 @@ metadata:
   name: 2-build-backend-vm
   annotations:
     description: >-
-      Builds the backend Alpine VM — PostgreSQL with Avahi for zero-config
+      Builds both the Alpine and experimental Fedora/Go backend VMs — PostgreSQL with Avahi for zero-config
       service discovery. Produces pw_backend.qcow2, .vmdk and .vhdx in
+      plus pw_fedora_go_backend.qcow2, .vmdk and .vhdx in
       the artifacts/ folder on the shared workspace PVC.
       Requires pipeline 1 to have run first (golden-builder image must exist).
     dependencies: "pipeline 1 (golden-builder image)"
@@ -15,7 +16,9 @@ spec:
     1. Clone repo
     2. Check that the golden-builder image exists (fails fast if pipeline 1 hasn't run)
     3. Build backend VM (PostgreSQL + Avahi, hostname pw-backend-svc)
-    Outputs: pw_backend.qcow2/.vmdk/.vhdx in artifacts/
+    4. Build experimental Fedora/Go backend in parallel
+    Outputs: pw_backend and pw_fedora_go_backend in qcow2/vmdk/vhdx formats
+    (VMDK is streamOptimized).
   params:
     - name: git-url
       type: string
@@ -90,3 +93,19 @@ spec:
           value: backend
         - name: alpine-rel
           value: $(params.alpine-rel)
+
+    - name: build-fedora-backend-vm
+      retries: 1
+      runAfter:
+        - check-builder-image
+      taskRef:
+        name: build-fedora-vm
+      workspaces:
+        - name: source
+          workspace: shared-workspace
+        - name: artifacts
+          workspace: shared-workspace
+          subPath: artifacts
+      params:
+        - name: role
+          value: backend

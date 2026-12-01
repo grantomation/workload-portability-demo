@@ -1,0 +1,14 @@
+[Unit]
+Description=Portable Workload frontend
+Wants=network-online.target portable-infra-detect.service avahi-daemon.service
+After=network-online.target portable-infra-detect.service avahi-daemon.service
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/portable-workload
+ExecStart=/usr/local/bin/start-frontend.sh
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

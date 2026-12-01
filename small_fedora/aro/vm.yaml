@@ -1,0 +1,51 @@
+apiVersion: kubevirt.io/v1
+kind: VirtualMachine
+metadata:
+  name: small-fedora
+  namespace: small-fedora-lab
+spec:
+  runStrategy: Always
+  template:
+    metadata:
+      labels:
+        app: small-fedora
+    spec:
+      domain:
+        cpu:
+          cores: 1
+        resources:
+          requests:
+            memory: 1Gi
+        firmware:
+          bootloader:
+            efi:
+              secureBoot: false
+        devices:
+          disks:
+            - name: rootdisk
+              disk:
+                bus: virtio
+          interfaces:
+            - name: default
+              masquerade: {}
+      networks:
+        - name: default
+          pod: {}
+      volumes:
+        - name: rootdisk
+          containerDisk:
+            image: image-registry.openshift-image-registry.svc:5000/small-fedora-lab/small-fedora:latest
+            imagePullPolicy: Always
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: small-fedora
+  namespace: small-fedora-lab
+spec:
+  selector:
+    app: small-fedora
+  ports:
+    - name: ssh
+      port: 22
+      targetPort: 22

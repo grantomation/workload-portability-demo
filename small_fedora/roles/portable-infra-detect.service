@@ -1,0 +1,16 @@
+[Unit]
+Description=Detect workload infrastructure
+Wants=network-online.target
+After=network-online.target
+Before=portable-workload.service
+
+[Service]
+Type=oneshot
+# nss-resolve treats dotted names as absolute; use the full cluster DNS name.
+Environment=K8S_API=https://kubernetes.default.svc.cluster.local
+ExecStart=/usr/local/bin/portable-infra-detect.sh
+TimeoutStartSec=400
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,169 @@
+# Small Fedora rootfs, built FROM scratch (see README.md).
+#
+# The builder installs an explicit package list into an empty /rootfs with
+# dnf --installroot (no @core, no weak deps, no docs), configures it, and
+# builds a generic initramfs. The rootfs stage contains only that guest tree.
+#
+# The rootfs stage is NOT a runnable container — it is input to build-disk.sh,
+# which turns it into a bootable GPT disk. The ESP contents (systemd-boot,
+# kernel, initramfs, loader entry) are staged under /efi in the image.
+#
+# Build (role packages via --build-arg EXTRA_PACKAGES="..."):
+#   podman build --target rootfs --platform linux/amd64 -t localhost/small-fedora-rootfs -f small_fedora/Containerfile .
+
+ARG FEDORA_VER=44
+
+# Compile from source; the compiler and module cache never enter the guest.
+FROM docker.io/library/golang:1.26-alpine AS go-builder
+WORKDIR /src
+COPY 02_workload/go/go.mod 02_workload/go/go.sum ./
+RUN go mod download
+COPY 02_workload/go/main.go ./
+# Keep symbols for profiling/agent instrumentation.
+RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o /portable-workload-go .
+
+FROM registry.fedoraproject.org/fedora:${FEDORA_VER} AS builder
+ARG FEDORA_VER
+
+# Base OS. Role packages (nodejs, postgresql-server, avahi, ...) go in
+# EXTRA_PACKAGES so the base can be measured on its own.
+ARG BASE_PACKAGES="\
+    kernel-core \
+    systemd systemd-udev systemd-networkd systemd-resolved \
+    systemd-boot-unsigned dracut \
+    dbus-broker util-linux-core coreutils-single iproute \
+    openssh-server qemu-guest-agent \
+    glibc-minimal-langpack"
+ARG EXTRA_PACKAGES=""
+ARG VM_ROLE=base
+ARG FRONTEND_RUNTIME=node
+ARG GUEST_PASSWORD=openshift
+ARG GUEST_HOSTNAME=wandering-fedora
+
+# dracut config + kernel-install masks must exist BEFORE kernel-core installs:
+# its scriptlet runs kernel-install, and we don't want it generating a
+# host-only initramfs or writing boot entries. We build the initramfs ourselves.
+COPY small_fedora/dracut.conf /rootfs/etc/dracut.conf.d/50-small-fedora.conf
+RUN mkdir -p /rootfs/etc/kernel/install.d \
+    && ln -s /dev/null /rootfs/etc/kernel/install.d/50-dracut.install \
+    && ln -s /dev/null /rootfs/etc/kernel/install.d/90-loaderentry.install \
+    && ln -s /dev/null /rootfs/etc/kernel/install.d/90-uki-copy.install
+
+RUN case "${VM_ROLE}" in \
+        base) ROLE_PACKAGES="" ;; \
+        frontend) ROLE_PACKAGES="avahi avahi-tools virt-what curl-minimal util-linux"; \
+            case "${FRONTEND_RUNTIME}" in \
+                node) ROLE_PACKAGES="${ROLE_PACKAGES} nodejs npm" ;; \
+                go) ;; \
+                *) echo "Invalid FRONTEND_RUNTIME=${FRONTEND_RUNTIME}" >&2; exit 1 ;; \
+            esac ;; \
+        backend) ROLE_PACKAGES="postgresql-server postgresql avahi avahi-tools virt-what curl-minimal util-linux" ;; \
+        *) echo "Invalid VM_ROLE=${VM_ROLE}" >&2; exit 1 ;; \
+    esac \
+    && dnf --installroot=/rootfs --releasever=${FEDORA_VER} --use-host-config \
+        --setopt=install_weak_deps=False --setopt=tsflags=nodocs \
+        install -y ${BASE_PACKAGES} ${EXTRA_PACKAGES} ${ROLE_PACKAGES} \
+    && dnf --installroot=/rootfs clean all \
+    && rm -rf /rootfs/var/cache/* /rootfs/var/log/* /rootfs/var/lib/dnf
+
+# --- System config ---
+# Empty machine-id + no SSH host keys: both are generated on first boot, so
+# every clone is unique. (build-disk.sh rewrites the root fstab line per FS_TYPE.)
+COPY small_fedora/20-wired.network /rootfs/etc/systemd/network/20-wired.network
+COPY small_fedora/journald.conf /rootfs/etc/systemd/journald.conf.d/50-small-fedora.conf
+RUN echo "${GUEST_HOSTNAME}" > /rootfs/etc/hostname \
+    && : > /rootfs/etc/machine-id \
+    && printf 'LABEL=fedora-root  /     btrfs  compress=zstd:1   0 0\nLABEL=ESP          /efi  vfat   umask=0077,nofail 0 2\n' \
+        > /rootfs/etc/fstab \
+    && mkdir -p /rootfs/efi \
+    && ln -sf ../run/systemd/resolve/stub-resolv.conf /rootfs/etc/resolv.conf \
+    && printf 'PermitRootLogin yes\nPasswordAuthentication yes\n' \
+        > /rootfs/etc/ssh/sshd_config.d/50-root-login.conf \
+    && echo "root:${GUEST_PASSWORD}" | chpasswd -R /rootfs \
+    && chroot /rootfs systemctl set-default multi-user.target \
+    && chroot /rootfs systemctl enable sshd systemd-networkd systemd-resolved \
+    && chroot /rootfs systemctl mask systemd-firstboot.service
+
+# Role configuration uses the same app and detector as the Alpine builds.
+COPY small_fedora/roles/ /role-files/
+COPY 02_workload/portable-infra-detect.sh /role-files/portable-infra-detect.sh
+COPY 02_workload/server.js 02_workload/package.json 02_workload/package-lock.json /workload/
+COPY 02_workload/public/ /workload/public/
+COPY --from=go-builder /portable-workload-go /workload/portable-workload-go
+RUN if [ "${VM_ROLE}" != base ]; then bash /role-files/configure.sh "${VM_ROLE}" "${FRONTEND_RUNTIME}"; fi
+
+# --- ESP staging (/rootfs/efi is copied to the ESP, not the root fs) ---
+# kernel-core's scriptlets already ran dracut during the install, using our
+# generic dracut.conf, so the initramfs is in /rootfs/boot — just move it.
+COPY small_fedora/loader.conf /rootfs/efi/loader/loader.conf
+RUN set -e; \
+    KVER=$(ls /rootfs/usr/lib/modules | head -1); \
+    test -s /rootfs/boot/initramfs-${KVER}.img; \
+    chroot /rootfs lsinitrd /boot/initramfs-${KVER}.img | grep -E '\.ko'; \
+    mkdir -p /rootfs/efi/EFI/BOOT /rootfs/efi/loader/entries; \
+    mv /rootfs/boot/initramfs-${KVER}.img /rootfs/efi/initramfs.img; \
+    rm -f /rootfs/boot/symvers-*; \
+    cp /rootfs/usr/lib/systemd/boot/efi/systemd-bootx64.efi /rootfs/efi/EFI/BOOT/BOOTX64.EFI; \
+    cp /rootfs/usr/lib/modules/${KVER}/vmlinuz /rootfs/efi/vmlinuz; \
+    printf 'title   Fedora %s (small)\nlinux   /vmlinuz\ninitrd  /initramfs.img\noptions root=LABEL=fedora-root rw net.ifnames=0 console=tty0 console=ttyS0,115200\n' \
+        "${FEDORA_VER}" > /rootfs/efi/loader/entries/fedora.conf; \
+    ls -la /rootfs/efi
+
+# --- Strip: drop everything a running VM doesn't need ---
+# Kernel modules: keep-list + dependencies (see prune-modules.sh). Storage and
+# filesystem drivers the root disk needs are built into Fedora's kernel; these
+# are the modules for VMware + KVM/CNV devices.
+ARG KEEP_MODULES="\
+    virtio_scsi vmw_pvscsi nvme \
+    virtio_net vmxnet3 e1000 e1000e \
+    virtio_console virtio_balloon virtio_rng virtio_input \
+    vmw_vmci vmw_balloon vmw_vsock_vmci_transport \
+    vfat nls_cp437 nls_iso8859-1 nls_utf8 \
+    usbhid hid_generic"
+COPY small_fedora/prune-modules.sh /usr/local/bin/prune-modules.sh
+COPY small_fedora/trim-runtime.sh /usr/local/bin/trim-runtime.sh
+RUN set -e; \
+    KVER=$(ls /rootfs/usr/lib/modules | head -1); \
+    K=/rootfs/usr/lib/modules/${KVER}; \
+    prune-modules.sh /rootfs "${KVER}" ${KEEP_MODULES}; \
+    rm -f "${K}/vmlinuz" "${K}/.vmlinuz.hmac" "${K}/System.map" "${K}/symvers.xz"; \
+    # kbd (loadkeys/setfont) is removed below — serial/VM consoles do not need it
+    chroot /rootfs systemctl mask systemd-vconsole-setup.service systemd-oomd.service systemd-oomd.socket; \
+    rm -f /rootfs/usr/lib/udev/rules.d/90-vconsole.rules; \
+    # Build-only packages (initramfs + bootloader are already staged in /efi)
+    rpm --root /rootfs -e --nodeps --noscripts \
+        $(rpm --root /rootfs -q dracut systemd-boot-unsigned kbd kbd-misc kbd-legacy 2>/dev/null | grep -v 'not installed'); \
+    bash /usr/local/bin/trim-runtime.sh /rootfs "${VM_ROLE}"; \
+    # No rpm/dnf in the image, so the package DB is dead weight — keep a list instead
+    mkdir -p /rootfs/usr/share/small-fedora; \
+    rpm --root /rootfs -qa --qf '%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}\n' | sort \
+        > /rootfs/usr/share/small-fedora/packages.txt; \
+    rm -rf /rootfs/usr/lib/sysimage/rpm /rootfs/var/lib/rpm; \
+    # hwdb text (never compiled to hwdb.bin), translations, man pages
+    rm -rf /rootfs/usr/lib/udev/hwdb.d/* /rootfs/usr/share/locale/* \
+           /rootfs/usr/share/man /rootfs/usr/share/info /rootfs/boot/*; \
+    du -sm --exclude=/rootfs/efi /rootfs /rootfs/efi
+
+FROM scratch AS rootfs
+COPY --from=builder /rootfs /
+
+# ARO build: assemble the disk using ordinary files, then publish a containerDisk.
+FROM registry.fedoraproject.org/fedora:${FEDORA_VER} AS disk-builder
+ARG VM_ROLE=base
+ARG VMDK_SUBFORMAT=streamOptimized
+COPY --from=rootfs / /rootfs/
+COPY small_fedora/build-disk.sh /usr/local/bin/build-disk.sh
+RUN case "${VM_ROLE}" in base) FREE_MB=64 ;; *) FREE_MB=256 ;; esac \
+    && VMDK_SUBFORMAT=${VMDK_SUBFORMAT} ROOT_FREE_MB=${FREE_MB} ROOTFS=/rootfs OUTPUT_DIR=/out bash /usr/local/bin/build-disk.sh \
+    && qemu-img check /out/small_fedora.qcow2 \
+    && qemu-img compare -f qcow2 -F vmdk /out/small_fedora.qcow2 /out/small_fedora.vmdk \
+    && qemu-img convert -f qcow2 -O vhdx -o subformat=dynamic /out/small_fedora.qcow2 /out/small_fedora.vhdx \
+    && qemu-img compare -f qcow2 -F vhdx /out/small_fedora.qcow2 /out/small_fedora.vhdx \
+    && chmod 0444 /out/small_fedora.*
+
+FROM scratch AS artifacts
+COPY --from=disk-builder /out/ /
+
+FROM scratch AS containerdisk
+COPY --from=disk-builder --chown=107:107 /out/small_fedora.qcow2 /disk/small_fedora.qcow2
+COPY --from=disk-builder /out/small_fedora.vmdk /out/small_fedora.vhdx /artifacts/

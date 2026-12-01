@@ -1,0 +1,43 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: small-fedora-lab
+---
+apiVersion: image.openshift.io/v1
+kind: ImageStream
+metadata:
+  name: small-fedora
+  namespace: small-fedora-lab
+---
+apiVersion: build.openshift.io/v1
+kind: BuildConfig
+metadata:
+  name: small-fedora
+  namespace: small-fedora-lab
+spec:
+  runPolicy: Serial
+  source:
+    type: Binary
+    binary: {}
+  strategy:
+    type: Docker
+    dockerStrategy:
+      dockerfilePath: small_fedora/Containerfile
+  output:
+    to:
+      kind: ImageStreamTag
+      name: small-fedora:latest
+  resources:
+    requests:
+      cpu: "1"
+      memory: 2Gi
+    limits:
+      memory: 4Gi
+  completionDeadlineSeconds: 3600
+  triggers: []
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: small-fedora-test
+  namespace: small-fedora-lab

@@ -1,0 +1,66 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: small-fedora-test
+  namespace: small-fedora-lab
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 900
+  template:
+    spec:
+      serviceAccountName: small-fedora-test
+      automountServiceAccountToken: false
+      restartPolicy: Never
+      containers:
+        - name: test
+          image: registry.fedoraproject.org/fedora:44
+          securityContext:
+            runAsUser: 0
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 1Gi
+          command: ["/bin/bash", "-c"]
+          args:
+            - |
+              set -euo pipefail
+              dnf install -y -q openssh-clients sshpass
+              export SSHPASS=openshift
+              SSH=(sshpass -e ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5 root@small-fedora)
+              ready=false
+              for attempt in $(seq 1 60); do
+                if "${SSH[@]}" true; then ready=true; break; fi
+                sleep 5
+              done
+              "$ready" || { echo 'FAIL: guest SSH did not become ready'; exit 1; }
+              "${SSH[@]}" 'bash -se' <<'GUEST'
+              set -euo pipefail
+              echo '--- Fedora and kernel ---'
+              cat /etc/fedora-release
+              grep -q '^ID=fedora$' /etc/os-release
+              uname -r
+              test -d /sys/firmware/efi
+              echo '--- System services ---'
+              systemctl is-system-running --wait
+              systemctl is-active sshd systemd-networkd systemd-resolved
+              test -z "$(systemctl --failed --no-legend --plain)"
+              echo '--- Disks and memory ---'
+              df -h / /efi
+              free -m
+              # The minimal guest has no awk; parse POSIX df output with built-ins.
+              df -Pk / | {
+                read -r header
+                read -r filesystem blocks used available remainder
+                test "${available}" -ge 32768
+              }
+              echo smoke-test > /root/small-fedora-smoke-test
+              rm /root/small-fedora-smoke-test
+              echo '--- Network ---'
+              ip -4 -br addr show eth0
+              ip -4 addr show eth0 | grep -q 'inet '
+              resolvectl status eth0
+              resolvectl query kubernetes.default.svc.cluster.local
+              echo 'PASS: Fedora UEFI boot, services, writable disk, free space, DHCP, DNS and SSH'
+              GUEST

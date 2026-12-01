@@ -1,0 +1,37 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: small-fedora-workload-test
+  namespace: small-fedora-lab
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 1800
+  template:
+    spec:
+      serviceAccountName: small-fedora-test
+      automountServiceAccountToken: false
+      restartPolicy: Never
+      volumes:
+        - name: tests
+          configMap:
+            name: small-fedora-workload-tests
+      containers:
+        - name: test
+          image: registry.fedoraproject.org/fedora:44
+          securityContext:
+            runAsUser: 0
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 1Gi
+          volumeMounts:
+            - name: tests
+              mountPath: /tests
+              readOnly: true
+          command: ["/bin/bash", "-ec"]
+          args:
+            - |
+              dnf install -y -q openssh-clients sshpass python3
+              python3 -u /tests/test-workload.py

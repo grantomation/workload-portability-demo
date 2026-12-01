@@ -1,0 +1,22 @@
+[Unit]
+Description=Portable Workload PostgreSQL
+After=network.target
+
+[Service]
+Type=simple
+User=postgres
+Group=postgres
+RuntimeDirectory=postgresql
+RuntimeDirectoryMode=0755
+ExecStartPre=/usr/local/bin/init-backend.sh
+ExecStart=/usr/bin/postgres -D /var/lib/pgsql/data
+ExecStartPost=/bin/bash -ec 'for i in {1..60}; do /usr/bin/pg_isready -q && exit 0; sleep 1; done; exit 1'
+TimeoutStartSec=90
+TimeoutStopSec=60
+KillSignal=SIGINT
+KillMode=mixed
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

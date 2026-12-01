@@ -48,7 +48,7 @@ kind: Task
 metadata:
   name: build-builder-image
   annotations:
-    description: "Builds the golden-builder image (Fedora 44 + guestfs-tools + qemu-img) used by the build-golden-vm task"
+    description: "Builds the golden-builder image (Fedora 44 + guestfs-tools + qemu-img + buildah) used by the Alpine and Fedora VM builds"
 spec:
   workspaces:
     - name: source
@@ -474,7 +474,8 @@ spec:
         echo ">>> Checking for frontend and backend VM disk images on artifacts PVC..."
 
         MISSING=()
-        for f in pw_backend.qcow2 pw_backend.vmdk pw_backend.vhdx pw_frontend.qcow2 pw_frontend.vmdk pw_frontend.vhdx; do
+        for f in pw_backend.qcow2 pw_backend.vmdk pw_backend.vhdx pw_frontend.qcow2 pw_frontend.vmdk pw_frontend.vhdx \
+            pw_fedora_go_backend.qcow2 pw_fedora_go_backend.vmdk pw_fedora_go_backend.vhdx pw_fedora_go_frontend.qcow2 pw_fedora_go_frontend.vmdk pw_fedora_go_frontend.vhdx; do
           if [ -f "${ARTIFACTS}/${f}" ]; then
             SIZE=$(du -h "${ARTIFACTS}/${f}" | cut -f1)
             echo ">>> OK: ${f} (${SIZE})"
@@ -611,7 +612,8 @@ spec:
 
         COPIED=0; SKIPPED=0; FAIL=0
 
-        for FILE in pw_backend.qcow2 pw_backend.vmdk pw_backend.vhdx pw_frontend.qcow2 pw_frontend.vmdk pw_frontend.vhdx; do
+        for FILE in pw_backend.qcow2 pw_backend.vmdk pw_backend.vhdx pw_frontend.qcow2 pw_frontend.vmdk pw_frontend.vhdx \
+            pw_fedora_go_backend.qcow2 pw_fedora_go_backend.vmdk pw_fedora_go_backend.vhdx pw_fedora_go_frontend.qcow2 pw_fedora_go_frontend.vmdk pw_fedora_go_frontend.vhdx; do
           if [ ! -f "${SRC}/${FILE}" ]; then
             echo "  MISSING: ${FILE}"
             FAIL=$((FAIL + 1))
@@ -637,7 +639,7 @@ spec:
         done
 
         echo ""
-        echo "  Copied: ${COPIED}/6  Skipped: ${SKIPPED}/6  Missing: ${FAIL}/6"
+        echo "  Copied: ${COPIED}/12  Skipped: ${SKIPPED}/12  Missing: ${FAIL}/12"
         echo ""
         echo "  Dest contents:"
         ls -lh "${DST}"/*.qcow2 "${DST}"/*.vmdk "${DST}"/*.vhdx 2>/dev/null | sed 's/^/    /'
@@ -917,7 +919,8 @@ spec:
         echo ""
 
         PASS=0; FAIL=0
-        for FILE in pw_backend.qcow2 pw_backend.vmdk pw_backend.vhdx pw_frontend.qcow2 pw_frontend.vmdk pw_frontend.vhdx; do
+        for FILE in pw_backend.qcow2 pw_backend.vmdk pw_backend.vhdx pw_frontend.qcow2 pw_frontend.vmdk pw_frontend.vhdx \
+            pw_fedora_go_backend.qcow2 pw_fedora_go_backend.vmdk pw_fedora_go_backend.vhdx pw_fedora_go_frontend.qcow2 pw_fedora_go_frontend.vmdk pw_fedora_go_frontend.vhdx; do
           if [ -f "${SRC}/${FILE}" ]; then
             SIZE=$(du -h "${SRC}/${FILE}" | cut -f1)
             echo -n "  Copying ${FILE} (${SIZE})... "
@@ -931,7 +934,7 @@ spec:
         done
 
         echo ""
-        echo "  Copied: ${PASS}/6 files"
+        echo "  Copied: ${PASS}/12 files"
 
         if [ "${FAIL}" -gt 0 ]; then
           echo "  WARNING: ${FAIL} file(s) missing — scaling server back up with partial update."
@@ -1013,7 +1016,8 @@ spec:
           echo ""
           echo "  Files via API:"
           API_RESP=$(oc exec "${POD}" -c server -n "${NS}" -- wget -qO- http://localhost:8080/api/files 2>/dev/null || echo '{"files":[]}')
-          for FILE in pw_backend.qcow2 pw_backend.vmdk pw_backend.vhdx pw_frontend.qcow2 pw_frontend.vmdk pw_frontend.vhdx; do
+          for FILE in pw_backend.qcow2 pw_backend.vmdk pw_backend.vhdx pw_frontend.qcow2 pw_frontend.vmdk pw_frontend.vhdx \
+            pw_fedora_go_backend.qcow2 pw_fedora_go_backend.vmdk pw_fedora_go_backend.vhdx pw_fedora_go_frontend.qcow2 pw_fedora_go_frontend.vmdk pw_fedora_go_frontend.vhdx; do
             if echo "${API_RESP}" | grep -q "\"${FILE}\""; then
               SIZE=$(echo "${API_RESP}" | grep -o "\"name\":\"${FILE}\"[^}]*\"sizeHuman\":\"[^\"]*\"" | grep -o '"sizeHuman":"[^"]*"' | cut -d'"' -f4)
               echo "    OK  ${FILE} (${SIZE})"
@@ -1048,6 +1052,10 @@ spec:
   workspaces:
     - name: artifacts
   params:
+    - name: variant
+      type: string
+      default: alpine
+      description: "alpine or fedora-go"
     - name: role
       type: string
       description: "VM role name (frontend or backend) — matches the qcow2 filename"
@@ -1065,8 +1073,12 @@ spec:
         ROLE="$(params.role)"
         REGISTRY="$(params.image-registry)"
         ARTIFACTS="$(workspaces.artifacts.path)"
-        QCOW="${ARTIFACTS}/pw_${ROLE}.qcow2"
-        IMAGE="${REGISTRY}/pw-${ROLE}-vm:latest"
+        case "$(params.variant)" in
+          alpine) FILE="pw_${ROLE}.qcow2"; IMAGE="${REGISTRY}/pw-${ROLE}-vm:latest" ;;
+          fedora-go) FILE="pw_fedora_go_${ROLE}.qcow2"; IMAGE="${REGISTRY}/pw-fedora-go-${ROLE}-vm:latest" ;;
+          *) echo 'Invalid VM variant' >&2; exit 1 ;;
+        esac
+        QCOW="${ARTIFACTS}/${FILE}"
 
         if [ ! -f "${QCOW}" ]; then
           echo "ERROR: ${QCOW} not found" >&2
@@ -1079,7 +1091,7 @@ spec:
         WORKDIR=$(mktemp -d)
         cat > "${WORKDIR}/Containerfile" <<EOF
         FROM scratch
-        ADD pw_${ROLE}.qcow2 /disk/
+        COPY --chown=107:107 ${FILE} /disk/
         EOF
         cp "${QCOW}" "${WORKDIR}/"
 
@@ -1096,6 +1108,10 @@ metadata:
     description: "Deploys backend + frontend VMs on OpenShift Virt with Services and a Route for smoke testing."
 spec:
   params:
+    - name: variant
+      type: string
+      default: alpine
+      description: "alpine or fedora-go"
     - name: namespace
       type: string
       default: "workload-portability-build"
@@ -1113,6 +1129,11 @@ spec:
         set -euo pipefail
         NS="$(params.namespace)"
         REGISTRY="$(params.image-registry)"
+        case "$(params.variant)" in
+          alpine) IMAGE_PREFIX=pw; MEMORY=512Mi ;;
+          fedora-go) IMAGE_PREFIX=pw-fedora-go; MEMORY=1Gi ;;
+          *) echo 'Invalid VM variant' >&2; exit 1 ;;
+        esac
 
         echo ">>> Deploying backend VM..."
         cat <<YAML | oc apply -n "${NS}" -f -
@@ -1138,7 +1159,7 @@ spec:
                       secureBoot: false
                 resources:
                   requests:
-                    memory: 512Mi
+                    memory: ${MEMORY}
                 devices:
                   disks:
                     - name: rootdisk
@@ -1153,7 +1174,8 @@ spec:
               volumes:
                 - name: rootdisk
                   containerDisk:
-                    image: ${REGISTRY}/pw-backend-vm:latest
+                    image: ${REGISTRY}/${IMAGE_PREFIX}-backend-vm:latest
+                    imagePullPolicy: Always
         YAML
 
         echo ">>> Creating backend Service..."
@@ -1200,7 +1222,7 @@ spec:
                       secureBoot: false
                 resources:
                   requests:
-                    memory: 512Mi
+                    memory: ${MEMORY}
                 devices:
                   disks:
                     - name: rootdisk
@@ -1215,7 +1237,8 @@ spec:
               volumes:
                 - name: rootdisk
                   containerDisk:
-                    image: ${REGISTRY}/pw-frontend-vm:latest
+                    image: ${REGISTRY}/${IMAGE_PREFIX}-frontend-vm:latest
+                    imagePullPolicy: Always
         YAML
 
         echo ">>> Creating frontend Service + Route..."
@@ -2050,7 +2073,7 @@ spec:
         ls -lh "${ARTIFACTS}"/pw_*.{qcow2,vmdk,vhdx} 2>/dev/null | sed 's/^/    /' || echo "    (no artifacts found)"
         echo ""
 
-        for ROLE in backend frontend; do
+        for ROLE in backend frontend fedora_go_backend fedora_go_frontend; do
           QCOW="${ARTIFACTS}/pw_${ROLE}.qcow2"
           VMDK="${ARTIFACTS}/pw_${ROLE}.vmdk"
           VHDX="${ARTIFACTS}/pw_${ROLE}.vhdx"
@@ -2072,6 +2095,10 @@ spec:
             qemu-img info "${VMDK}" 2>/dev/null | sed 's/^/    /'
             FORMAT=$(qemu-img info "${VMDK}" 2>/dev/null | awk '/^file format:/{print $3}')
             run_check "${ROLE} vmdk format is vmdk" test "${FORMAT}" = "vmdk"
+            SUBFORMAT=$(qemu-img info "${VMDK}" | awk '/create type:/{print $3}')
+            run_check "${ROLE} vmdk is streamOptimized" test "${SUBFORMAT}" = streamOptimized
+            run_check "${ROLE} vmdk matches qcow2 contents" \
+              qemu-img compare -f qcow2 -F vmdk "${QCOW}" "${VMDK}"
           fi
 
           if [ -s "${VHDX}" ]; then
@@ -2109,12 +2136,18 @@ spec:
       image: image-registry.openshift-image-registry.svc:5000/openshift/cli:latest
       script: |
         #!/usr/bin/env bash
-        set -uo pipefail
+        set -euo pipefail
         NS="$(params.namespace)"
         LABEL="app.kubernetes.io/part-of=pw-smoke-test"
 
         echo ">>> Cleaning up smoke test resources..."
         oc delete vm -l "${LABEL}" -n "${NS}" --ignore-not-found=true
+        # VM deletion is asynchronous; wait for launchers before reusing the
+        # same service selectors for the next distro's test pair.
+        REMAINING=$(oc get vmi,pod -l "${LABEL}" -n "${NS}" -o name)
+        if [ -n "${REMAINING}" ]; then
+          oc wait --for=delete ${REMAINING} -n "${NS}" --timeout=180s
+        fi
         oc delete svc -l "${LABEL}" -n "${NS}" --ignore-not-found=true
         oc delete route -l "${LABEL}" -n "${NS}" --ignore-not-found=true
         echo ">>> Cleanup complete."
@@ -3082,3 +3115,74 @@ spec:
         if [ "${TOTAL_FAILED}" -gt 0 ]; then
           exit 1
         fi
+---
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: build-fedora-vm
+  annotations:
+    description: "Builds experimental Fedora/Go VM artifacts from source: QCOW2, streamOptimized VMDK and dynamic VHDX."
+spec:
+  workspaces:
+    - name: source
+    - name: artifacts
+  params:
+    - name: role
+      type: string
+  steps:
+    - name: build
+      image: image-registry.openshift-image-registry.svc:5000/workload-portability-build/golden-builder:latest
+      timeout: 45m
+      securityContext:
+        privileged: true
+        runAsUser: 0
+      computeResources:
+        requests:
+          memory: 4Gi
+          cpu: "2"
+        limits:
+          memory: 4Gi
+      env:
+        - name: VM_ROLE
+          value: $(params.role)
+        - name: REPO_SRC
+          value: $(workspaces.source.path)
+        - name: OUTPUT_DIR
+          value: $(workspaces.artifacts.path)
+      script: |
+        #!/usr/bin/env bash
+        set -euo pipefail
+        exec bash "${REPO_SRC}/01_installation_dashboard/pipelines/scripts/build-fedora-vm.sh"
+---
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: test-fedora-workload
+  annotations:
+    description: "Tests the Fedora/Go guests: boot, services, DHCP/DNS, Avahi, HTML/API, direct SQL and persistence across service restarts."
+spec:
+  params:
+    - name: namespace
+      type: string
+      default: workload-portability-build
+  workspaces:
+    - name: source
+  steps:
+    - name: test
+      image: registry.fedoraproject.org/fedora:44
+      timeout: 25m
+      securityContext:
+        runAsUser: 0
+      computeResources:
+        requests:
+          memory: 256Mi
+          cpu: 100m
+        limits:
+          memory: 1Gi
+      script: |
+        #!/usr/bin/env bash
+        set -euo pipefail
+        dnf install -y -q openssh-clients sshpass python3
+        export EXPECTED_FRONTEND_RUNTIME=go
+        export TARGET_NAMESPACE="$(params.namespace)"
+        exec python3 -u "$(workspaces.source.path)/small_fedora/aro/test-workload.py"

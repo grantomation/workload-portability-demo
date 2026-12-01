@@ -1,0 +1,7 @@
+# Evaluation only. Build the trimmed frontend rootfs first, then use
+# build-output/go-evaluation (containing portable-workload-go) as this context.
+FROM localhost/small-fedora-frontend-trimmed-rootfs:latest
+COPY portable-workload-go /usr/local/bin/portable-workload-go
+RUN rm -f /usr/bin/node /usr/bin/node-22 /usr/lib64/libnode.so.* \
+    && rm -rf /opt/portable-workload/node_modules \
+    && sed -i 's|exec /usr/bin/node /opt/portable-workload/server.js|exec /usr/local/bin/portable-workload-go|' /usr/local/bin/start-frontend.sh

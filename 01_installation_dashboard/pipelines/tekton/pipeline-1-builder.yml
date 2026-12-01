@@ -4,14 +4,14 @@ metadata:
   name: 1-build-vm-builder-image
   annotations:
     description: >-
-      Builds the golden-builder container image (Fedora 44 + guestfs-tools + qemu-img).
+      Builds the golden-builder container image (Fedora 44 + guestfs-tools + qemu-img + buildah).
       This image is used by pipelines 2+3 to create golden VM disk images.
-      Run this first. Only re-run if 07_build/builder/Containerfile changes.
+      Run this first. Only re-run if 01_installation_dashboard/pipelines/builder/Containerfile changes.
     dependencies: "none"
 spec:
   description: >-
     Clone the repo and build the golden-builder container image from
-    07_build/builder/Containerfile. Pushes to the internal OpenShift registry.
+    01_installation_dashboard/pipelines/builder/Containerfile. Pushes to the internal OpenShift registry.
     Produces: <registry>/golden-builder:latest
   params:
     - name: git-url

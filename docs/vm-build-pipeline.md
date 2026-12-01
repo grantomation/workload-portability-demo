@@ -1,9 +1,10 @@
 # VM build pipelines
 
-The current guest images use Alpine Linux. Tekton runs the build tools inside
-OpenShift and publishes frontend and backend disks as qcow2, vmdk and vhdx artifacts.
-The tooling container uses Fedora 44 with guestfs-tools and qemu-img; that is the
-build environment, not the operating system installed in the guest VMs.
+Tekton builds both the existing Alpine pair and an **experimental Fedora/Go**
+pair on each run. Both use PostgreSQL on the backend and serve the same frontend
+UI. The shared Fedora 44 tooling container includes guestfs-tools, qemu-img and
+Buildah; Fedora guest images are assembled separately from a minimal installroot.
+Each VM produces QCOW2, streamOptimized VMDK and dynamic VHDX artifacts.
 
 ## Before building
 
@@ -24,16 +25,18 @@ that change the shared workspace or artifact volume.
 | Pipeline | Prerequisites and result |
 |----------|--------------------------|
 | `1-build-vm-builder-image` | Builds and publishes `golden-builder`; rerun when build tooling changes |
-| `2-build-backend-vm` | Requires 1; builds PostgreSQL/Avahi backend disks |
-| `3-build-frontend-vm` | Requires 1; builds Node.js/application/Avahi frontend disks |
-| `4-vm-tests` | Requires 2 and 3; packages container disks, boots VMs and checks DNS, app API and guest readiness |
+| `2-build-backend-vm` | Requires 1; builds Alpine and Fedora PostgreSQL/Avahi backend disks in parallel |
+| `3-build-frontend-vm` | Requires 1; builds Alpine/Node and Fedora/Go frontend disks in parallel |
+| `4-vm-tests` | Requires 2 and 3; packages container disks, tests the Alpine pair then the Fedora/Go pair, including real database writes and service-restart recovery |
 | `5-deploy-artifact-server` | Requires disk artifacts from 2 and 3; copies files and builds/deploys the artifact server |
 | `6-build-migration-components-image` | Requires the artifact volume and exactly one uploaded `*.tar.gz`; builds an additional-component image |
 | `7-create-ocp-providers` | Requires dashboard cluster settings and configured target roles; creates MTV OpenShift target Providers |
 
 Pipeline 4 removes test resources after successful tasks and leaves failed-test
 resources available for investigation. If an artifact server already exists, it
-can refresh its files. Pipeline 5 can also fetch `management-ca.crt` from the
+refreshes all twelve files only after both pairs pass. Test VMs use the build
+namespace; the separate Fedora lab VMs and databases are not touched. Run pipeline
+5 after upgrading to deploy the website labels for the new experimental files. Pipeline 5 can also fetch `management-ca.crt` from the
 configured management endpoint.
 
 Pipeline 7 creates credentials on remote target clusters, including a service
@@ -57,6 +60,8 @@ It holds the cloned source, intermediates and `artifacts/` outputs:
 
 - `pw_backend.qcow2`, `pw_backend.vmdk` and `pw_backend.vhdx`
 - `pw_frontend.qcow2`, `pw_frontend.vmdk` and `pw_frontend.vhdx`
+- `pw_fedora_go_backend.qcow2`, `pw_fedora_go_backend.vmdk` and `pw_fedora_go_backend.vhdx`
+- `pw_fedora_go_frontend.qcow2`, `pw_fedora_go_frontend.vmdk` and `pw_fedora_go_frontend.vhdx`
 
 The artifact server uses a separate `wp-artifacts` PVC. Copying uses SHA256 checks
 to avoid recopying unchanged files. Its deployment is scaled down around volume
@@ -67,10 +72,17 @@ mounting to one node, not necessarily one pod.
 
 `pipelines/scripts/build-vm.sh` downloads the Alpine base, grows a working disk,
 installs packages and role-specific files, configures OpenRC services, cleans and
-shrinks the filesystem, and exports the two disk formats. It installs the guest
+shrinks the filesystem, and exports the three disk formats. It installs the guest
 agent, Avahi, platform networking and platform detection alongside the app/database.
 
-The network helper explicitly checks for KVM. KVM guests use cluster DNS; other
+`pipelines/scripts/build-fedora-vm.sh` uses the same tooling image to build
+`small_fedora/Containerfile`. A separate compilation stage builds `02_workload/go`
+from source; the Fedora Go guest contains no Node/npm. The recipe configures
+systemd-networkd/resolved, Avahi, SSH, the guest agent and the shared platform
+detector, then creates the small UEFI disk. See [Small Fedora](../small_fedora/README.md)
+for the recipe and current experimental limitations.
+
+The Alpine network helper explicitly checks for KVM. KVM guests use cluster DNS; other
 environments use the legacy mDNS path. Legacy guests retain DHCP by default.
 `configure-network-backend.sh` and `configure-network-frontend.sh` provide optional
 manual static configuration using `ADDRESS`, `PREFIX`, `NETMASK`, `GATEWAY`, and
@@ -103,9 +115,9 @@ end-to-end source transfer and Portworx recovery test on your chosen infrastruct
 
 ## VHDX output
 
-Both VM builds convert the finalized QCOW2 disk to a dynamic VHDX using
+Both variants convert the finalized QCOW2 disk to a dynamic VHDX using
 `qemu-img`. Pipeline 4 checks its format and compares its disk contents with the
-QCOW2 source; pipeline 5 publishes all six disks through the artifact server.
+QCOW2 source; pipeline 5 publishes all twelve disks through the artifact server.
 The standalone golden-image builder also produces `pw_alpine.vhdx`.
 
 VHDX is a disk image, not a complete Hyper-V VM export. The guests use UEFI;
@@ -117,5 +129,7 @@ New artifact PVCs request 10 GiB to accommodate the extra disk formats and
 uploaded archives. Existing PVCs are preserved; check their available capacity
 and expand them through a supported storage class before publishing if needed.
 The build workspace remains 10 GiB; larger customized guests may need more space.
-After upgrading, rerun both VM builds before validation or artifact publishing:
-older build outputs do not contain the now-required VHDX files.
+After upgrading, rerun pipeline 1 for the Buildah tooling, then 2 and 3 before
+validation or publishing: older outputs do not contain the required Fedora files.
+Keep numbered pipeline runs sequential; their internal Alpine/Fedora build tasks
+run in parallel. All VMDKs explicitly use `streamOptimized`.
