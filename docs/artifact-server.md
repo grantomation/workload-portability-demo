@@ -71,3 +71,15 @@ the archive's entire directory tree rather than assuming a supplier-specific
 layout. Missing, multiple or empty archives stop the build. The resulting image
 copies its contents to `/opt` when run; source Provider configuration is a separate
 manual step in MTV. The management certificate filename is `management-ca.crt`.
+
+## Storage access recovery
+
+Pipeline 6's privileged component build can disturb the artifact volume's
+SELinux labeling. A pipeline `finally` task now restarts the artifact server
+and verifies storage access after either build success or failure, including
+missing-archive failures. The build failure remains visible as a failed run.
+Forced cancellation or cluster outages can still prevent recovery from completing.
+
+The file-list API returns HTTP 503 when storage cannot be read, and the website
+shows that error instead of claiming files have not been built. This endpoint
+also supplies the deployment readiness check.

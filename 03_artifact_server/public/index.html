@@ -190,6 +190,7 @@
       try {
         const resp = await fetch('/api/files');
         const data = await resp.json();
+        if (!resp.ok) throw new Error(data.error || 'Unable to read artifact storage.');
         const files = data.files || [];
         const byName = {};
         files.forEach(f => byName[f.name] = f);
@@ -250,7 +251,7 @@
         }
         fileList.innerHTML = html;
       } catch (e) {
-        fileList.innerHTML = '<p class="empty">Failed to load files</p>';
+        fileList.innerHTML = `<p class="empty" role="alert">${esc(e.message || 'Failed to load files')}</p>`;
       }
     }
 
