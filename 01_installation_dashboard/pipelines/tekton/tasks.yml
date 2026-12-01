@@ -396,7 +396,7 @@ kind: Task
 metadata:
   name: build-vm
   annotations:
-    description: "Builds a purpose-built Alpine VM (frontend or backend) for the Portable Workload app. Outputs qcow2 + VMDK to the artifacts workspace."
+    description: "Builds a purpose-built Alpine VM (frontend or backend) for the Portable Workload app. Outputs qcow2 + VMDK + VHDX to the artifacts workspace."
 spec:
   workspaces:
     - name: source
@@ -475,7 +475,7 @@ kind: Task
 metadata:
   name: check-artifacts-exist
   annotations:
-    description: "Verifies that arch VM disk images exist on the artifacts PVC. Fails with a clear message if pipeline 3 hasn't run."
+    description: "Verifies that frontend and backend VM disk images exist on the artifacts PVC. Fails with a clear message if pipelines 2 and 3 haven't run."
 spec:
   workspaces:
     - name: artifacts
@@ -487,10 +487,10 @@ spec:
         set -euo pipefail
         ARTIFACTS="$(workspaces.artifacts.path)"
 
-        echo ">>> Checking for arch VM disk images on artifacts PVC..."
+        echo ">>> Checking for frontend and backend VM disk images on artifacts PVC..."
 
         MISSING=()
-        for f in pw_backend.qcow2 pw_backend.vmdk pw_frontend.qcow2 pw_frontend.vmdk; do
+        for f in pw_backend.qcow2 pw_backend.vmdk pw_backend.vhdx pw_frontend.qcow2 pw_frontend.vmdk pw_frontend.vhdx; do
           if [ -f "${ARTIFACTS}/${f}" ]; then
             SIZE=$(du -h "${ARTIFACTS}/${f}" | cut -f1)
             echo ">>> OK: ${f} (${SIZE})"
@@ -502,14 +502,14 @@ spec:
         if [ ${#MISSING[@]} -gt 0 ]; then
           echo ""
           echo "============================================================"
-          echo "  DEPENDENCY MISSING: arch VM disk images"
+          echo "  DEPENDENCY MISSING: frontend and backend VM disk images"
           echo ""
           echo "  The following files were not found on the artifacts PVC:"
           for f in "${MISSING[@]}"; do
             echo "    - ${f}"
           done
           echo ""
-          echo "  These are produced by: pipeline 3 (3-build-arch-vm)"
+          echo "  These are produced by: pipelines 2 and 3 (backend and frontend builds)"
           echo ""
           echo "  Run that pipeline first, then re-run this one."
           echo "============================================================"
@@ -550,7 +550,7 @@ spec:
           echo "  PVC already exists:"
           oc get pvc wp-artifacts -n "${NS}" -o wide | sed 's/^/    /'
         else
-          echo "  Creating wp-artifacts PVC (2Gi, RWO)..."
+          echo "  Creating wp-artifacts PVC (10Gi, RWO)..."
           cat <<'YAML' | oc apply -n "${NS}" -f -
         apiVersion: v1
         kind: PersistentVolumeClaim
@@ -561,7 +561,7 @@ spec:
             - ReadWriteOnce
           resources:
             requests:
-              storage: 2Gi
+              storage: 10Gi
         YAML
           echo "  PVC created."
         fi
@@ -600,7 +600,7 @@ metadata:
 spec:
   workspaces:
     - name: source
-      description: "Build workspace (artifacts/ subfolder with qcow2 + vmdk files)"
+      description: "Build workspace (artifacts/ subfolder with qcow2 + vmdk + vhdx files)"
   volumes:
     - name: artifacts-pvc
       persistentVolumeClaim:
@@ -627,7 +627,7 @@ spec:
 
         COPIED=0; SKIPPED=0; FAIL=0
 
-        for FILE in pw_backend.qcow2 pw_backend.vmdk pw_frontend.qcow2 pw_frontend.vmdk; do
+        for FILE in pw_backend.qcow2 pw_backend.vmdk pw_backend.vhdx pw_frontend.qcow2 pw_frontend.vmdk pw_frontend.vhdx; do
           if [ ! -f "${SRC}/${FILE}" ]; then
             echo "  MISSING: ${FILE}"
             FAIL=$((FAIL + 1))
@@ -653,10 +653,10 @@ spec:
         done
 
         echo ""
-        echo "  Copied: ${COPIED}/4  Skipped: ${SKIPPED}/4  Missing: ${FAIL}/4"
+        echo "  Copied: ${COPIED}/6  Skipped: ${SKIPPED}/6  Missing: ${FAIL}/6"
         echo ""
         echo "  Dest contents:"
-        ls -lh "${DST}"/*.qcow2 "${DST}"/*.vmdk 2>/dev/null | sed 's/^/    /'
+        ls -lh "${DST}"/*.qcow2 "${DST}"/*.vmdk "${DST}"/*.vhdx 2>/dev/null | sed 's/^/    /'
         echo ""
 
         [ "${FAIL}" -eq 0 ] || { echo "ERROR: missing artifacts" >&2; exit 1; }
@@ -904,7 +904,7 @@ spec:
       default: "workload-portability-build"
   workspaces:
     - name: source
-      description: "Build workspace (artifacts/ subfolder with qcow2 + vmdk files)"
+      description: "Build workspace (artifacts/ subfolder with qcow2 + vmdk + vhdx files)"
   volumes:
     - name: artifacts-pvc
       persistentVolumeClaim:
@@ -933,7 +933,7 @@ spec:
         echo ""
 
         PASS=0; FAIL=0
-        for FILE in pw_backend.qcow2 pw_backend.vmdk pw_frontend.qcow2 pw_frontend.vmdk; do
+        for FILE in pw_backend.qcow2 pw_backend.vmdk pw_backend.vhdx pw_frontend.qcow2 pw_frontend.vmdk pw_frontend.vhdx; do
           if [ -f "${SRC}/${FILE}" ]; then
             SIZE=$(du -h "${SRC}/${FILE}" | cut -f1)
             echo -n "  Copying ${FILE} (${SIZE})... "
@@ -947,7 +947,7 @@ spec:
         done
 
         echo ""
-        echo "  Copied: ${PASS}/4 files"
+        echo "  Copied: ${PASS}/6 files"
 
         if [ "${FAIL}" -gt 0 ]; then
           echo "  WARNING: ${FAIL} file(s) missing — scaling server back up with partial update."
@@ -968,7 +968,7 @@ metadata:
   name: verify-artifact-server
   annotations:
     description: >-
-      Verifies the artifact server is running and all 4 VM disk images are
+      Verifies the artifact server is running and all 6 VM disk images are
       present. Checks deployment health, route status, and file existence
       on the PVC (OAuth prevents unauthenticated curl).
 spec:
@@ -1029,7 +1029,7 @@ spec:
           echo ""
           echo "  Files via API:"
           API_RESP=$(oc exec "${POD}" -c server -n "${NS}" -- wget -qO- http://localhost:8080/api/files 2>/dev/null || echo '{"files":[]}')
-          for FILE in pw_backend.qcow2 pw_backend.vmdk pw_frontend.qcow2 pw_frontend.vmdk; do
+          for FILE in pw_backend.qcow2 pw_backend.vmdk pw_backend.vhdx pw_frontend.qcow2 pw_frontend.vmdk pw_frontend.vhdx; do
             if echo "${API_RESP}" | grep -q "\"${FILE}\""; then
               SIZE=$(echo "${API_RESP}" | grep -o "\"name\":\"${FILE}\"[^}]*\"sizeHuman\":\"[^\"]*\"" | grep -o '"sizeHuman":"[^"]*"' | cut -d'"' -f4)
               echo "    OK  ${FILE} (${SIZE})"
@@ -2028,7 +2028,7 @@ kind: Task
 metadata:
   name: validate-vm-artifacts
   annotations:
-    description: "Validates VM disk artifacts (qcow2 + VMDK) are present and well-formed using qemu-img."
+    description: "Validates VM disk artifacts (qcow2 + VMDK + VHDX) are present and well-formed using qemu-img."
 spec:
   workspaces:
     - name: artifacts
@@ -2063,16 +2063,18 @@ spec:
         echo ""
 
         echo "--- Artifact directory listing ---"
-        ls -lh "${ARTIFACTS}"/portable_*.{qcow2,vmdk} 2>/dev/null | sed 's/^/    /' || echo "    (no artifacts found)"
+        ls -lh "${ARTIFACTS}"/pw_*.{qcow2,vmdk,vhdx} 2>/dev/null | sed 's/^/    /' || echo "    (no artifacts found)"
         echo ""
 
         for ROLE in backend frontend; do
           QCOW="${ARTIFACTS}/pw_${ROLE}.qcow2"
           VMDK="${ARTIFACTS}/pw_${ROLE}.vmdk"
+          VHDX="${ARTIFACTS}/pw_${ROLE}.vhdx"
 
           echo "--- ${ROLE} VM ---"
           run_check "${ROLE} qcow2 exists" test -f "${QCOW}"
           run_check "${ROLE} vmdk exists" test -f "${VMDK}"
+          run_check "${ROLE} vhdx exists" test -s "${VHDX}"
 
           if [ -f "${QCOW}" ]; then
             echo "  qcow2 details:"
@@ -2086,6 +2088,15 @@ spec:
             qemu-img info "${VMDK}" 2>/dev/null | sed 's/^/    /'
             FORMAT=$(qemu-img info "${VMDK}" 2>/dev/null | awk '/^file format:/{print $3}')
             run_check "${ROLE} vmdk format is vmdk" test "${FORMAT}" = "vmdk"
+          fi
+
+          if [ -s "${VHDX}" ]; then
+            echo "  vhdx details:"
+            qemu-img info "${VHDX}" 2>/dev/null | sed 's/^/    /'
+            FORMAT=$(qemu-img info "${VHDX}" 2>/dev/null | awk '/^file format:/{print $3}')
+            run_check "${ROLE} vhdx format is vhdx" test "${FORMAT}" = "vhdx"
+            run_check "${ROLE} vhdx matches qcow2 contents" \
+              qemu-img compare -f qcow2 -F vhdx "${QCOW}" "${VHDX}"
           fi
           echo ""
         done

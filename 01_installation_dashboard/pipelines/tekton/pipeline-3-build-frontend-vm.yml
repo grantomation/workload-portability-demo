@@ -5,7 +5,7 @@ metadata:
   annotations:
     description: >-
       Builds the frontend Alpine VM — Node.js app with Avahi for zero-config
-      service discovery. Produces pw_frontend.qcow2 and .vmdk in
+      service discovery. Produces pw_frontend.qcow2, .vmdk and .vhdx in
       the artifacts/ folder on the shared workspace PVC.
       Requires pipeline 1 to have run first (golden-builder image must exist).
     dependencies: "pipeline 1 (golden-builder image)"
@@ -15,7 +15,7 @@ spec:
     1. Clone repo
     2. Check that the golden-builder image exists (fails fast if pipeline 1 hasn't run)
     3. Build frontend VM (Node.js + app + Avahi)
-    Outputs: pw_frontend.qcow2/.vmdk in artifacts/
+    Outputs: pw_frontend.qcow2/.vmdk/.vhdx in artifacts/
   params:
     - name: git-url
       type: string

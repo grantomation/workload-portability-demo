@@ -194,9 +194,12 @@ See [VM build pipelines](vm-build-pipeline.md) for outputs and dependencies.
 
 ## 6. Import and check the source VMs
 
-Download `pw_frontend.vmdk` and `pw_backend.vmdk` from the authenticated artifact
+For a VMDK destination, download `pw_frontend.vmdk` and `pw_backend.vmdk` from the authenticated artifact
 server. Import the disks and create the frontend and backend VMs on the legacy
 virtualization platform. Copying the disks alone is not sufficient.
+
+For a VHDX destination, use `pw_frontend.vhdx` and `pw_backend.vhdx` instead.
+See [VHDX output](vm-build-pipeline.md#vhdx-output) for validation boundaries.
 
 The final procedure still needs the platform-neutral VM settings: CPU/RAM, boot
 mode, disk/controller and network-adapter settings, network attachment, import
