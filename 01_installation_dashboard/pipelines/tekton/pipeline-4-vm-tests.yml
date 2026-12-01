@@ -6,7 +6,8 @@ metadata:
     description: >-
       Packages VM disk images as containerDisk images, deploys them on
       OpenShift Virt, and runs both OpenShift integration tests and
-      Legacy Infra-readiness tests. Cleans up all test VMs on success.
+      Legacy Infra-readiness tests for Alpine, then the Fedora/Go workload
+      tests. Publishes only after both pairs pass. Cleans up test VMs on success.
       Requires pipelines 2 and 3 to have run first (VM disk images must exist).
     dependencies: "pipeline 2 (backend VM image), pipeline 3 (frontend VM image)"
 spec:
@@ -19,8 +20,9 @@ spec:
     5. Test OpenShift Service DNS resolution and app health
     6. Test app API end-to-end (POST stops, GET verify)
     7. Test Legacy Infra readiness (Avahi, hostname, services, DB seed)
-    8. If the artifact server is already deployed, refresh it with the new images
-    9. Clean up all test VMs (runs in finally, on success only)
+    8. Replace the Alpine test pair with Fedora/Go and test the workload + database
+    9. If the artifact server is already deployed, refresh all twelve artifacts
+    10. Clean up test VMs (runs in finally, on success only)
   params:
     - name: namespace
       type: string
@@ -146,9 +148,88 @@ spec:
         - name: namespace
           value: $(params.namespace)
 
-    - name: check-artifact-server
+    # Reuse the isolated smoke-test services only after the Alpine pair has
+    # passed and fully stopped, so each frontend always uses its own backend.
+    - name: cleanup-alpine-test-vms
       runAfter:
         - test-legacy-frontend
+      taskRef:
+        name: cleanup-test-vms
+      params:
+        - name: namespace
+          value: $(params.namespace)
+
+    - name: package-fedora-backend
+      runAfter:
+        - cleanup-alpine-test-vms
+      taskRef:
+        name: package-vm-containerdisk
+      workspaces:
+        - name: artifacts
+          workspace: shared-workspace
+          subPath: artifacts
+      params:
+        - name: role
+          value: backend
+        - name: variant
+          value: fedora-go
+        - name: image-registry
+          value: $(params.image-registry)
+
+    - name: package-fedora-frontend
+      runAfter:
+        - package-fedora-backend
+      taskRef:
+        name: package-vm-containerdisk
+      workspaces:
+        - name: artifacts
+          workspace: shared-workspace
+          subPath: artifacts
+      params:
+        - name: role
+          value: frontend
+        - name: variant
+          value: fedora-go
+        - name: image-registry
+          value: $(params.image-registry)
+
+    - name: deploy-fedora-test-vms
+      runAfter:
+        - package-fedora-frontend
+      taskRef:
+        name: deploy-test-vms
+      params:
+        - name: namespace
+          value: $(params.namespace)
+        - name: variant
+          value: fedora-go
+        - name: image-registry
+          value: $(params.image-registry)
+
+    - name: test-fedora-workload
+      runAfter:
+        - deploy-fedora-test-vms
+      taskRef:
+        name: test-fedora-workload
+      params:
+        - name: namespace
+          value: $(params.namespace)
+      workspaces:
+        - name: source
+          workspace: shared-workspace
+
+    - name: test-fedora-route-api
+      runAfter:
+        - test-fedora-workload
+      taskRef:
+        name: test-ocp-app-api
+      params:
+        - name: route-host
+          value: $(tasks.deploy-fedora-test-vms.results.route-host)
+
+    - name: check-artifact-server
+      runAfter:
+        - test-fedora-route-api
       taskRef:
         name: check-artifact-server
       params:

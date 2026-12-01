@@ -1,0 +1,71 @@
+apiVersion: image.openshift.io/v1
+kind: ImageStream
+metadata:
+  name: small-fedora-backend
+  namespace: small-fedora-lab
+---
+apiVersion: build.openshift.io/v1
+kind: BuildConfig
+metadata:
+  name: small-fedora-backend
+  namespace: small-fedora-lab
+spec:
+  runPolicy: Serial
+  source:
+    type: Binary
+    binary: {}
+  strategy:
+    type: Docker
+    dockerStrategy:
+      dockerfilePath: small_fedora/Containerfile
+      buildArgs:
+      - name: VM_ROLE
+        value: backend
+  output:
+    to:
+      kind: ImageStreamTag
+      name: small-fedora-backend:latest
+  resources:
+    requests:
+      cpu: '1'
+      memory: 2Gi
+    limits:
+      memory: 4Gi
+  completionDeadlineSeconds: 3600
+  triggers: []
+---
+apiVersion: image.openshift.io/v1
+kind: ImageStream
+metadata:
+  name: small-fedora-frontend
+  namespace: small-fedora-lab
+---
+apiVersion: build.openshift.io/v1
+kind: BuildConfig
+metadata:
+  name: small-fedora-frontend
+  namespace: small-fedora-lab
+spec:
+  runPolicy: Serial
+  source:
+    type: Binary
+    binary: {}
+  strategy:
+    type: Docker
+    dockerStrategy:
+      dockerfilePath: small_fedora/Containerfile
+      buildArgs:
+      - name: VM_ROLE
+        value: frontend
+  output:
+    to:
+      kind: ImageStreamTag
+      name: small-fedora-frontend:latest
+  resources:
+    requests:
+      cpu: '1'
+      memory: 2Gi
+    limits:
+      memory: 4Gi
+  completionDeadlineSeconds: 3600
+  triggers: []

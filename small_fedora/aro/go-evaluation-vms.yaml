@@ -1,0 +1,124 @@
+apiVersion: kubevirt.io/v1
+kind: VirtualMachine
+metadata:
+  name: small-fedora-backend
+  namespace: small-fedora-go-lab
+spec:
+  runStrategy: Always
+  template:
+    metadata:
+      labels:
+        app: small-fedora-backend
+    spec:
+      domain:
+        cpu:
+          cores: 1
+        resources:
+          requests:
+            memory: 1Gi
+        firmware:
+          bootloader:
+            efi:
+              secureBoot: false
+        devices:
+          disks:
+          - name: rootdisk
+            disk:
+              bus: virtio
+          interfaces:
+          - name: default
+            masquerade: {}
+      networks:
+      - name: default
+        pod: {}
+      volumes:
+      - name: rootdisk
+        containerDisk:
+          image: image-registry.openshift-image-registry.svc:5000/small-fedora-go-lab/small-fedora-backend:latest
+          imagePullPolicy: Always
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pw-backend-svc
+  namespace: small-fedora-go-lab
+spec:
+  selector:
+    app: small-fedora-backend
+  ports:
+  - name: ssh
+    port: 22
+    targetPort: 22
+  - name: postgres
+    port: 5432
+    targetPort: 5432
+---
+apiVersion: kubevirt.io/v1
+kind: VirtualMachine
+metadata:
+  name: small-fedora-frontend
+  namespace: small-fedora-go-lab
+spec:
+  runStrategy: Always
+  template:
+    metadata:
+      labels:
+        app: small-fedora-frontend
+    spec:
+      domain:
+        cpu:
+          cores: 1
+        resources:
+          requests:
+            memory: 1Gi
+        firmware:
+          bootloader:
+            efi:
+              secureBoot: false
+        devices:
+          disks:
+          - name: rootdisk
+            disk:
+              bus: virtio
+          interfaces:
+          - name: default
+            masquerade: {}
+      networks:
+      - name: default
+        pod: {}
+      volumes:
+      - name: rootdisk
+        containerDisk:
+          image: image-registry.openshift-image-registry.svc:5000/small-fedora-go-lab/small-fedora-frontend:latest
+          imagePullPolicy: Always
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pw-frontend-svc
+  namespace: small-fedora-go-lab
+spec:
+  selector:
+    app: small-fedora-frontend
+  ports:
+  - name: ssh
+    port: 22
+    targetPort: 22
+  - name: http
+    port: 80
+    targetPort: 80
+---
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: small-fedora-go-app
+  namespace: small-fedora-go-lab
+spec:
+  to:
+    kind: Service
+    name: pw-frontend-svc
+  port:
+    targetPort: http
+  tls:
+    termination: edge
+    insecureEdgeTerminationPolicy: Redirect

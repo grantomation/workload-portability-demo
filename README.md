@@ -13,7 +13,7 @@ the application retries database connections while the destination comes up.
 
 - An installation dashboard for cluster registration, operator installation,
   storage configuration, build pipelines, ACM onboarding, and DR controls.
-- Tekton builds for Alpine frontend and backend VMs, smoke tests, and an artifact server.
+- Tekton builds for Alpine and experimental Fedora/Go frontend and backend VMs, smoke tests, and an artifact server.
 - A visual load balancer for switching the audience's application endpoint.
 - Templates for MTV targets and Portworx asynchronous replication.
 
@@ -54,7 +54,7 @@ bash 01_installation_dashboard/setup.sh
    [dashboard guide](docs/installation-dashboard.md) for the boundaries of each action.
 4. Run the individual [build pipelines](docs/vm-build-pipeline.md) in dependency
    order. You can start these as soon as the Build role is ready, before finishing
-   the multicluster setup. They build Alpine VM disks, test them, and deploy the artifact server.
+   the multicluster setup. They build both Alpine and experimental Fedora/Go VM disks, test them, and deploy the artifact server.
 5. Configure the initial transfer in MTV and use the DR controls for subsequent
    hops. Follow the [setup runbook](docs/setup-runbook.md), which marks the remaining
    sizing and source-VM import details to verify.
@@ -69,7 +69,7 @@ discovers the source URL and revision automatically; see
 |-------|----------|
 | [Architecture](docs/architecture.md) | Components, topology, data and control paths |
 | [Installation dashboard](docs/installation-dashboard.md) | Setup, roles, credentials and operator behavior |
-| [VM build pipeline](docs/vm-build-pipeline.md) | Pipeline dependencies, Alpine images and guest networking |
+| [VM build pipeline](docs/vm-build-pipeline.md) | Pipeline dependencies, Alpine/Fedora images and guest networking |
 | [Workload app](docs/workload-app.md) | Platform detection, database, API and local preview |
 | [Artifact server](docs/artifact-server.md) | Disk downloads, uploads and additional archives |
 | [Load balancer](docs/load-balancer.md) | Routing, controls and deployment |
@@ -83,7 +83,7 @@ discovers the source URL and revision automatically; see
 |-----------|---------|
 | `00_build_clusters/` | Prerequisites only; no provisioning automation |
 | `01_installation_dashboard/` | Dashboard, deployment manifests, operators, storage templates and pipelines |
-| `02_workload/` | Application embedded in the Alpine frontend VM |
+| `02_workload/` | Node and Go applications embedded in the frontend VMs |
 | `03_artifact_server/` | Disk and additional-component upload/download service |
 | `04_loadbalancer_app/` | Visual reverse proxy, local deployment examples and tests |
 | `scripts/` | Source URL/revision discovery and manifest rendering |
@@ -92,3 +92,10 @@ discovers the source URL and revision automatically; see
 
 This release still needs end-to-end validation on the intended clusters; local
 checks do not establish successful builds, transfers or recovery in your environment.
+
+## Experimental Fedora image
+
+[Small Fedora](small_fedora/README.md) contains the recovered minimal-Fedora
+builder, frontend/backend variants and isolated ARO smoke tests. The numbered
+pipelines now build both Alpine and experimental Fedora/Go, validate both pairs,
+and publish both sets of disks. VMDKs use `streamOptimized`.

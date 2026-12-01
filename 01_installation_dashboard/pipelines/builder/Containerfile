@@ -3,6 +3,8 @@ FROM registry.fedoraproject.org/fedora:44
 RUN dnf install -y \
         guestfs-tools \
         qemu-img \
+        buildah \
+        tar \
         curl \
     && dnf clean all \
     && rm -rf /var/cache/dnf

@@ -1,0 +1,15 @@
+[Match]
+Name=en* eth*
+
+[Network]
+DHCP=yes
+
+# Import the DHCP search domains as well as the DNS server. In KubeVirt these
+# include cluster.local, which resolved otherwise reserves for multicast DNS.
+[DHCPv4]
+UseDNS=yes
+UseDomains=yes
+
+[DHCPv6]
+UseDNS=yes
+UseDomains=yes

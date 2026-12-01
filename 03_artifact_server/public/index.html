@@ -154,14 +154,26 @@
     const SECTIONS = [
       {
         key: 'frontend',
-        label: 'Frontend VM',
+        label: 'Alpine Frontend VM',
         expected: ['pw_frontend.qcow2', 'pw_frontend.vmdk', 'pw_frontend.vhdx'],
         tag: 'auto'
       },
       {
         key: 'backend',
-        label: 'Backend VM',
+        label: 'Alpine Backend VM',
         expected: ['pw_backend.qcow2', 'pw_backend.vmdk', 'pw_backend.vhdx'],
+        tag: 'auto'
+      },
+      {
+        key: 'fedora-frontend',
+        label: 'Fedora / Go Frontend VM (experimental)',
+        expected: ['pw_fedora_go_frontend.qcow2', 'pw_fedora_go_frontend.vmdk', 'pw_fedora_go_frontend.vhdx'],
+        tag: 'auto'
+      },
+      {
+        key: 'fedora-backend',
+        label: 'Fedora PostgreSQL Backend VM (experimental)',
+        expected: ['pw_fedora_go_backend.qcow2', 'pw_fedora_go_backend.vmdk', 'pw_fedora_go_backend.vhdx'],
         tag: 'auto'
       },
       {
@@ -180,7 +192,7 @@
     function formatDesc(name) {
       if (name.endsWith('.qcow2')) return 'QCOW2 — OpenShift / KubeVirt';
       if (name.endsWith('.vhdx')) return 'VHDX — Hyper-V disk';
-      if (name.endsWith('.vmdk')) return 'VMDK — Legacy Infra';
+      if (name.endsWith('.vmdk')) return 'VMDK — VMware (streamOptimized)';
       if (name.endsWith('.tar.gz')) return 'Additional component archive';
       if (/management.*\.crt/i.test(name)) return 'management server CA certificate';
       return '';
